@@ -794,6 +794,14 @@ func initMongoDB(cfg config.MongoDBConfig) (*mongo.Database, error) {
 					Options: options.Index().SetUnique(true).SetSparse(true)},
 				// 按已删过滤
 				{Keys: bson.D{{Key: "chat_id", Value: 1}, {Key: "deleted_for", Value: 1}}},
+				// 已读批量更新：只索引未读消息（部分索引，体积很小）
+				{Keys: bson.D{{Key: "chat_id", Value: 1}, {Key: "seq", Value: -1}},
+					Options: options.Index().SetName("chat_seq_unread").
+						SetPartialFilterExpression(bson.D{{Key: "status", Value: bson.D{{Key: "$lt", Value: 3}}}})},
+				// 阅后即焚更新：只索引阅后即焚消息
+				{Keys: bson.D{{Key: "chat_id", Value: 1}, {Key: "seq", Value: -1}},
+					Options: options.Index().SetName("chat_seq_burn").
+						SetPartialFilterExpression(bson.D{{Key: "burn_after_read", Value: true}})},
 			}
 			if _, err := coll.Indexes().CreateMany(indexCtx, indexes); err != nil {
 				log.Printf("[MongoDB] 创建索引失败 collection=%s err=%v", collName, err)
@@ -824,6 +832,14 @@ func initMongoDB(cfg config.MongoDBConfig) (*mongo.Database, error) {
 					{Keys: bson.D{{Key: "msg_id", Value: 1}},
 						Options: options.Index().SetUnique(true).SetSparse(true)},
 					{Keys: bson.D{{Key: "chat_id", Value: 1}, {Key: "deleted_for", Value: 1}}},
+					// 已读批量更新：只索引未读消息（部分索引，体积很小）
+					{Keys: bson.D{{Key: "chat_id", Value: 1}, {Key: "seq", Value: -1}},
+						Options: options.Index().SetName("chat_seq_unread").
+							SetPartialFilterExpression(bson.D{{Key: "status", Value: bson.D{{Key: "$lt", Value: 3}}}})},
+					// 阅后即焚更新：只索引阅后即焚消息
+					{Keys: bson.D{{Key: "chat_id", Value: 1}, {Key: "seq", Value: -1}},
+						Options: options.Index().SetName("chat_seq_burn").
+							SetPartialFilterExpression(bson.D{{Key: "burn_after_read", Value: true}})},
 				}
 				if _, err := coll.Indexes().CreateMany(ctx, idxs); err != nil {
 					log.Printf("[MongoDB] 月度索引失败 collection=%s err=%v", collName, err)

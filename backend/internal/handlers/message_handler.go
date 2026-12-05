@@ -1397,8 +1397,12 @@ func (h *MessageHandler) MarkAsRead(c *gin.Context) {
 	}
 
 	// 获取聊天对方的用户 UUID 列表（批量查询，避免 N+1）
+	// ★ 已读位置没有前进（客户端重复上报）：跳过成员查询、Mongo 写入和已读回执广播
+	skipFanout := targetSeq > 0 && result.RowsAffected == 0
 	var memberUserIDs2 []uint64
-	h.db.Model(&models.ChatMember{}).Where("chat_id = ? AND user_id != ?", chat.ID, user.ID).Pluck("user_id", &memberUserIDs2)
+	if !skipFanout {
+		h.db.Model(&models.ChatMember{}).Where("chat_id = ? AND user_id != ?", chat.ID, user.ID).Pluck("user_id", &memberUserIDs2)
+	}
 
 	var targetUserIDs []string
 	if len(memberUserIDs2) > 0 {
@@ -1849,9 +1853,27 @@ func (h *MessageHandler) ForwardMessageBatch(c *gin.Context) {
 		targetUserIDsMap[chatID] = info.uuids
 	}
 
+	// ★ 转发去重：同一发送者 + 同一目标会话 + 同一批源消息，5 分钟内只处理一次，
+	// 挡住客户端超时自动重试造成的重复转发
+	claimKeys := make(map[string]string, len(validChatIDs))
+	dedupSkipped := 0
+	{
+		fresh := make([]string, 0, len(validChatIDs))
+		for _, cid := range validChatIDs {
+			k := forwardClaimKey(userID, cid, req.SourceMsgIDs)
+			if forwardTryClaim(k) {
+				claimKeys[cid] = k
+				fresh = append(fresh, cid)
+			} else {
+				dedupSkipped++
+			}
+		}
+		validChatIDs = fresh
+	}
+
 	// 调用服务层批量转发（一次查所有源消息 + 并发写入）
 	successCount, failCount, _ := h.msgService.ForwardMessagesBatch(
-		c.Request.Context(),
+		forwardWorkCtx(),
 		req.SourceChatID,
 		req.SourceMsgIDs,
 		validChatIDs,
@@ -1869,6 +1891,15 @@ func (h *MessageHandler) ForwardMessageBatch(c *gin.Context) {
 				"last_msg_time": time.Now(),
 			})
 	}
+
+	// 全部失败时释放占位，允许用户重试；部分成功则保留，避免已发出的重复
+	if successCount == 0 && len(claimKeys) > 0 {
+		for _, k := range claimKeys {
+			forwardRelease(k)
+		}
+	}
+	// 被去重跳过的组合视为已成功，避免重试请求的客户端弹出失败
+	successCount += dedupSkipped * len(req.SourceMsgIDs)
 
 	totalFailed := failCount + len(skippedResults)
 	response.Success(c, gin.H{
