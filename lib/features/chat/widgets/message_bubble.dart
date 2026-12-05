@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:open_filex/open_filex.dart';
 import 'package:flutter/foundation.dart';
 import 'package:universal_io/io.dart';
 import 'dart:math' as math;
@@ -2610,15 +2611,14 @@ class _FileBubbleWidgetState extends State<_FileBubbleWidget>
     try {
       final file = File(_localPath!);
       if (await file.exists()) {
-        // 尝试用系统应用打开
-        final uri = Uri.file(_localPath!);
-        if (await canLaunchUrl(uri)) {
-          await launchUrl(uri);
-        } else {
-          // 如果无法打开，提供分享选项
-          if (context.mounted) {
-            _showFileOptions();
-          }
+        // 用系统应用打开（Android 走 FileProvider content:// ，iOS 走 DocumentInteraction）
+        final result = await OpenFilex.open(_localPath!);
+        if (result.type != ResultType.done && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('无法直接打开：${result.message}')),
+          );
+          // 打不开时仍保留分享选项作为兜底
+          _showFileOptions();
         }
       }
     } catch (e) {

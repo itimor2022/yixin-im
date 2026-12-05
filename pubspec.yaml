@@ -1,7 +1,7 @@
 name: gao_ran_im
 description: A Telegram-style instant messaging app built with Flutter.
 publish_to: 'none'
-version: 1.0.8+4
+version: 1.0.8+5
 environment:
   sdk: '>=3.5.4 <4.0.0'
 
@@ -137,6 +137,7 @@ dependencies:
   geolocator: ^13.0.2
   speech_to_text: ^7.3.0
   file_saver: ^0.2.0
+  open_filex: ^5.0.0
 
 dev_dependencies:
   flutter_test:
