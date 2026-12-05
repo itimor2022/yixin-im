@@ -75,3 +75,8 @@ windows/flutter/.flutter-pluginswindows/flutter/ephemeral/
 *.bak
 **/*.bak.*
 *.bak.*
+
+# 生产配置与本地备份，禁止提交
+backend/config.prod.yaml
+backend/config.yaml.prod
+*.bak_*
